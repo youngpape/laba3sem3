@@ -3,8 +3,7 @@
 // ----------------- Деструктор -----------------
 AVL::~AVL() {
   function<void(AVLNode *)> del = [&](AVLNode *n) {
-    if (!n)
-      return;
+    if (!n) return;
     del(n->left);
     del(n->right);
     delete n;
@@ -20,8 +19,7 @@ AVLNode *AVL::leftRotate(AVLNode *x) {
   y->left = x;
   x->right = t2;
 
-  if (t2)
-    t2->parent = x;
+  if (t2) t2->parent = x;
   y->parent = x->parent;
 
   if (!x->parent)
@@ -30,6 +28,7 @@ AVLNode *AVL::leftRotate(AVLNode *x) {
     x->parent->left = y;
   else
     x->parent->right = y;
+
   x->parent = y;
 
   updateHeight(x);
@@ -44,8 +43,7 @@ AVLNode *AVL::rightRotate(AVLNode *y) {
   x->right = y;
   y->left = t2;
 
-  if (t2)
-    t2->parent = y;
+  if (t2) t2->parent = y;
   x->parent = y->parent;
 
   if (!y->parent)
@@ -54,6 +52,7 @@ AVLNode *AVL::rightRotate(AVLNode *y) {
     y->parent->left = x;
   else
     y->parent->right = x;
+
   y->parent = x;
 
   updateHeight(y);
@@ -111,6 +110,7 @@ void AVL::transplant(AVLNode *u, AVLNode *v) {
     u->parent->left = v;
   else
     u->parent->right = v;
+
   if (v)
     v->parent = u->parent;
 }
@@ -121,35 +121,48 @@ AVLNode *AVL::findMin(AVLNode *n) const {
   return n;
 }
 
+// ----------------- ИДЕАЛЬНОЕ УДАЛЕНИЕ -----------------
 AVLNode *AVL::remove(AVLNode *node, int val) {
   node = search(val);
   if (!node)
     return root;
 
-  if (!node->left && !node->right) {
-    transplant(node, nullptr);
+  AVLNode *start = nullptr; // откуда начинаем балансировку вверх
+
+  // 0 или 1 ребёнок
+  if (!node->left || !node->right) {
+    AVLNode *child = node->left ? node->left : node->right; // может быть nullptr
+    start = node->parent;
+
+    transplant(node, child);
     delete node;
-  } else if (node->left && !node->right) {
-    transplant(node, node->left);
-    delete node;
-  } else if (!node->left && node->right) {
-    transplant(node, node->right);
-    delete node;
-  } else {
+    node = nullptr;
+  }
+  // 2 ребёнка
+  else {
     AVLNode *succ = findMin(node->right);
+
+    // копируем значение преемника
     node->val = succ->val;
-    if (succ->right)
-      transplant(succ, succ->right);
-    else
-      transplant(succ, nullptr);
+
+    // у succ нет левого ребёнка, значит максимум есть правый
+    AVLNode *succ_child = succ->right;
+
+    // чтобы clang-analyzer не ругался и логика была корректна,
+    // балансировку начинаем с node (именно его поддерево изменилось)
+    start = node;
+
+    transplant(succ, succ_child);
     delete succ;
+    succ = nullptr;
   }
 
   // Балансировка вверх по дереву
-  AVLNode *cur = node ? node->parent : nullptr;
+  AVLNode *cur = start;
   while (cur) {
     updateHeight(cur);
     int balance = getBalance(cur);
+
     if (balance > 1) {
       if (getBalance(cur->left) >= 0)
         cur = rightRotate(cur);
@@ -165,10 +178,13 @@ AVLNode *AVL::remove(AVLNode *node, int val) {
         cur = leftRotate(cur);
       }
     }
+
     if (!cur->parent)
       root = cur;
+
     cur = cur->parent;
   }
+
   return root;
 }
 

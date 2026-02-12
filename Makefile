@@ -1,8 +1,10 @@
-CXX = /opt/homebrew/opt/llvm/bin/clang++
-LLVM_PROFDATA = /opt/homebrew/opt/llvm/bin/llvm-profdata
-LLVM_COV = /opt/homebrew/opt/llvm/bin/llvm-cov
-CXXFLAGS = -std=c++17 -Wall -Wextra -pedantic -O0 -g -fprofile-instr-generate -fcoverage-mapping
+SHELL := /bin/zsh
+PATH  := /opt/homebrew/bin:/opt/homebrew/sbin:$(PATH)
 
+CXX           := /opt/homebrew/opt/llvm/bin/clang++
+LLVM_PROFDATA := /opt/homebrew/opt/llvm/bin/llvm-profdata
+LLVM_COV      := /opt/homebrew/opt/llvm/bin/llvm-cov
+CXXFLAGS      := -std=c++17 -Wall -Wextra -pedantic -O0 -g -fprofile-instr-generate -fcoverage-mapping
 
 # --------------------
 # Источники проекта
@@ -10,35 +12,50 @@ CXXFLAGS = -std=c++17 -Wall -Wextra -pedantic -O0 -g -fprofile-instr-generate -f
 SRC := $(shell find sd -type f -name "*.cpp")
 
 # --------------------
+# Homebrew prefixes
+# --------------------
+GTEST_PREFIX  := $(shell brew --prefix googletest 2>/dev/null)
+BOOST_PREFIX  := $(shell brew --prefix boost 2>/dev/null)
+CATCH2_PREFIX := $(shell brew --prefix catch2 2>/dev/null)
+
+# --------------------
 # Google Test
 # --------------------
-GTEST_TESTS := $(shell find tests/gtest -type f -name "*.cpp")
-GTEST_INCLUDE := -I./sd -I/opt/homebrew/Cellar/googletest/1.17.0/include
-GTEST_LIBS := /opt/homebrew/Cellar/googletest/1.17.0/lib/libgtest.a \
-              /opt/homebrew/Cellar/googletest/1.17.0/lib/libgtest_main.a -lpthread
+GTEST_TESTS   := $(shell find tests/gtest -type f -name "*.cpp")
+GTEST_INCLUDE := -I./sd -I$(GTEST_PREFIX)/include
+GTEST_LIBS    := -L$(GTEST_PREFIX)/lib -lgtest -lgtest_main -lpthread
 
 # --------------------
 # Boost Test
 # --------------------
-BOOST_TESTS := $(shell find tests/boost -type f -name "*.cpp")
-BOOST_INCLUDE := -I./sd -I/opt/homebrew/Cellar/boost/1.89.0/include
-BOOST_LIB := -L/opt/homebrew/Cellar/boost/1.89.0/lib -lboost_unit_test_framework
+BOOST_TESTS   := $(shell find tests/boost -type f -name "*.cpp")
+BOOST_INCLUDE := -I./sd -I$(BOOST_PREFIX)/include
+BOOST_LIB     := -L$(BOOST_PREFIX)/lib -lboost_unit_test_framework
 
 # --------------------
 # Catch2 Test
 # --------------------
-CATCH_INCLUDE := -I./sd -I/opt/homebrew/Cellar/catch2/3.11.0/include
-CATCH_MAIN := tests/catch2/catch_main.cpp
-CATCH_TESTS := $(filter-out $(CATCH_MAIN), $(shell find tests/catch2 -type f -name "*.cpp"))
-CATCH_SRCS := $(shell find sd -type f -name "*.cpp")
+CATCH_MAIN    := tests/catch2/catch_main.cpp
+CATCH_TESTS   := $(filter-out $(CATCH_MAIN), $(shell find tests/catch2 -type f -name "*.cpp"))
+CATCH_SRCS    := $(shell find sd -type f -name "*.cpp")
+CATCH_INCLUDE := -I./sd -I$(CATCH2_PREFIX)/include
+CATCH_LIBS    := -L$(CATCH2_PREFIX)/lib -lCatch2Main -lCatch2
 
-.PHONY: all lint build run coverage gtest gtest_coverage boost boost_coverage catch catch_coverage clean
+# --------------------
+# Lint includes (важно для clang-tidy)
+# --------------------
+LINT_INCLUDES := -I. -I./sd \
+  -I$(GTEST_PREFIX)/include \
+  -I$(BOOST_PREFIX)/include \
+  -I$(CATCH2_PREFIX)/include
+
+.PHONY: all lint gtest gtest_coverage boost boost_coverage catch catch_coverage clean
 
 # --------------------
 # Основные цели
 # --------------------
 all:
-	@echo "Цели: lint, gtest, gtest_coverage, boost, boost_coverage, catch, catch_coverage"
+	@echo "Цели: lint, gtest, gtest_coverage, boost, boost_coverage, catch, catch_coverage, clean"
 
 # --------------------
 # Линтинг
@@ -48,7 +65,7 @@ lint:
 	@rm -f lint.log
 	@for file in $(SRC) $(GTEST_TESTS) $(BOOST_TESTS) $(CATCH_TESTS) $(CATCH_MAIN); do \
 		echo "→ Проверка $$file"; \
-		clang-tidy "$$file" -- -std=c++17 -I. >> lint.log 2>&1 || true; \
+		clang-tidy "$$file" -- -std=c++17 $(LINT_INCLUDES) >> lint.log 2>&1 || true; \
 	done
 	@echo "✅ Линтинг завершён. Просмотреть: cat lint.log"
 
@@ -79,10 +96,6 @@ gtest_coverage:
 # --------------------
 # Boost Test
 # --------------------
-BOOST_TESTS := $(shell find tests/boost -type f -name "*.cpp")
-BOOST_PREFIX := $(shell brew --prefix boost)
-BOOST_INCLUDE := -I./sd -I$(BOOST_PREFIX)/include
-BOOST_LIB := -L$(BOOST_PREFIX)/lib -lboost_unit_test_framework
 boost:
 	@echo "🧪 Компиляция Boost тестов..."
 	$(CXX) $(CXXFLAGS) $(BOOST_INCLUDE) $(SRC) $(BOOST_TESTS) -o runBoostTests $(BOOST_LIB)
@@ -107,13 +120,6 @@ boost_coverage:
 # --------------------
 # Catch2 Test
 # --------------------
-CATCH2_PREFIX := $(shell brew --prefix catch2)
-CATCH_INCLUDE := -I./sd -I$(CATCH2_PREFIX)/include
-CATCH_MAIN := tests/catch2/catch_main.cpp
-CATCH_TESTS := $(filter-out $(CATCH_MAIN), $(shell find tests/catch2 -type f -name "*.cpp"))
-CATCH_SRCS := $(shell find sd -type f -name "*.cpp")
-CATCH_LIBS := -L$(CATCH2_PREFIX)/lib -lCatch2Main -lCatch2
-
 catch:
 	@echo "🧪 Компиляция Catch2 тестов..."
 	$(CXX) $(CXXFLAGS) $(CATCH_INCLUDE) $(CATCH_MAIN) $(CATCH_TESTS) $(CATCH_SRCS) \
@@ -129,13 +135,14 @@ catch_coverage:
 		$(CATCH_LIBS) -o runCatchTests
 	LLVM_PROFILE_FILE=$(PWD)/coverage_catch.profraw ./runCatchTests
 	@echo "📝 Генерация отчёта покрытия..."
-	$(LLVM_PROFDATA) merge -sparse coverage_catch.profraw -o coverage_catch.profdata
+	$(LLVM_PROFDATA) merge -sparse $(PWD)/coverage_catch.profraw -o coverage_catch.profdata
 	$(LLVM_COV) show ./runCatchTests \
 		-instr-profile=coverage_catch.profdata \
 		-format=html \
 		-output-dir=coverage_catch_report \
 		-Xdemangler=c++filt
 	@echo "✅ Catch2 coverage готов. Открыть: open coverage_catch_report/index.html"
+
 # --------------------
 # Очистка
 # --------------------
